@@ -53,6 +53,8 @@ export interface Project {
   name: string;
   description: string | null;
   working_days: number[];
+  /** Org public holidays block this project's schedule (org closures always do). */
+  follow_org_holidays?: boolean;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -177,14 +179,123 @@ export interface WorkItem {
   deleted_at: string | null;
 }
 
-export interface NonWorkingDay {
+export type CalendarEventKind = 'holiday' | 'closure' | 'event' | 'unavailable';
+
+/**
+ * A calendar row (calendar_events): org-wide when project_id is null.
+ * holiday (org only) and closure block scheduling; event is information only;
+ * unavailable names a person in one project (a warning, never a reschedule).
+ */
+export interface CalendarEvent {
   id: string;
-  project_id: string;
+  org_id: string;
+  project_id: string | null;
+  user_id: string | null;
+  kind: CalendarEventKind;
+  title: string;
+  notes: string | null;
   start_date: string;
   end_date: string;
-  reason: string | null;
-  created_by: string;
+  created_by: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+/**
+ * A range that blocks scheduling in one project (project_blocking_ranges):
+ * its own closures, org closures, and org holidays if the project follows them.
+ * The server's non_working_dates() reads the same function.
+ */
+export interface BlockingRange {
+  project_id: string;
+  event_id: string;
+  kind: 'holiday' | 'closure';
+  title: string;
+  start_date: string;
+  end_date: string;
+  org_wide: boolean;
+}
+
+export type LeaveType = 'annual' | 'sick' | 'family' | 'unpaid' | 'other';
+export const LEAVE_TYPES: LeaveType[] = ['annual', 'sick', 'family', 'unpaid', 'other'];
+export type LeaveStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
+
+/**
+ * A leave request (leave_requests). Readable by the person and by leave
+ * managers (the org's leave approver and its owners/admins); written only
+ * through request_leave / decide_leave / cancel_leave.
+ */
+export interface LeaveRequest {
+  id: string;
+  org_id: string;
+  user_id: string;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  half_start: boolean;
+  half_end: boolean;
+  days: number;
+  note: string | null;
+  status: LeaveStatus;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Who is out (org_whos_out): approved leave of every member; pending leave
+ * only of myself, or of everyone for a leave manager. Type and note are null
+ * unless it is my own leave or I manage leave.
+ */
+export interface WhosOut {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string;
+  half_start: boolean;
+  half_end: boolean;
+  days: number;
+  status: 'pending' | 'approved';
+  leave_type: LeaveType | null;
+  note: string | null;
+}
+
+/** One person's balance of one leave type in one calendar year (leave_balances). */
+export interface LeaveBalance {
+  user_id: string;
+  leave_type: LeaveType;
+  /** null = not tracked for this person. */
+  allowance: number | null;
+  /** Annual leave only: unused days from earlier years (may be negative). */
+  carried_in: number | null;
+  taken: number;
+  pending: number;
+  /** allowance + carried − taken − pending; null when not tracked. */
+  available: number | null;
+}
+
+export interface LeaveAllowance {
+  org_id: string;
+  user_id: string;
+  year: number;
+  leave_type: LeaveType;
+  days: number;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+/** org_leave_settings: readable by every member. */
+export interface OrgLeaveSettings {
+  leave_approver_id: string | null;
+  /** ISO weekdays (1 = Monday) that count as leave days. */
+  working_days: number[];
+  /** 1–12: the month the financial year starts (CreoX: 3, March). */
+  financial_year_start_month: number;
 }
 
 export interface Dependency {
@@ -229,7 +340,10 @@ export type NotificationEvent =
   | 'predecessor_moved'
   | 'assigned_item_deleted'
   | 'feedback_received'
-  | 'feedback_status';
+  | 'feedback_status'
+  | 'leave_requested'
+  | 'leave_decided'
+  | 'leave_cancelled';
 
 export interface NotificationPayload {
   name?: string;
@@ -240,9 +354,19 @@ export interface NotificationPayload {
   /** feedback_received / feedback_status */
   type?: FeedbackType;
   priority?: FeedbackPriority;
-  status?: FeedbackStatus;
+  /** Feedback status, or a leave request's status for leave_*. */
+  status?: FeedbackStatus | LeaveStatus;
   /** feedback_received: who sent it (name or email). */
   sender?: string;
+  /** leave_*: the request, and names copied when it was sent. */
+  org_id?: string;
+  leave_type?: LeaveType;
+  days?: number;
+  start_date?: string;
+  end_date?: string;
+  person_id?: string;
+  person_name?: string | null;
+  actor_name?: string | null;
 }
 
 export interface AppNotification {
@@ -290,6 +414,18 @@ export interface TimeEntry {
   notes: string | null;
   start_at: string;
   end_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A saved Reports page layout, shared within the organization. */
+export interface ReportTemplate {
+  id: string;
+  org_id: string;
+  name: string;
+  /** A ReportLayout; validate with normalizeLayout before use. */
+  layout: unknown;
+  created_by: string;
   created_at: string;
   updated_at: string;
 }

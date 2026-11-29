@@ -6,6 +6,7 @@ import { useCurrentOrg } from '@/lib/currentOrg';
 import { leafItemIds } from '@/lib/workload';
 import { ancestorChain } from '@/lib/workItemTree';
 import { fetchOrgProjectMembers } from './useOrgs';
+import { fetchBlockingRanges } from './useNonWorkingDays';
 import type { WorkItem } from '@/types/db';
 
 export interface WorkloadPerson {
@@ -66,13 +67,10 @@ export function useWorkloadData() {
               .in('project_id', projectIds)
               .is('deleted_at', null)
           : empty,
-        projectIds.length
-          ? supabase.from('non_working_days').select('start_date,end_date').in('project_id', projectIds)
-          : empty,
+        fetchBlockingRanges(projectIds),
         fetchOrgProjectMembers(org.id),
       ]);
       if (wRes.error) throw wRes.error;
-      if (nRes.error) throw nRes.error;
 
       const peopleById = new Map<string, WorkloadPerson>();
       for (const m of access) {
@@ -88,7 +86,7 @@ export function useWorkloadData() {
       }
 
       const allItems = (wRes.data ?? []) as WorkItem[];
-      const nonWorking = (nRes.data ?? []) as { start_date: string; end_date: string }[];
+      const nonWorking = nRes;
 
       const leaves = leafItemIds(allItems);
       const tasks = allItems.filter(

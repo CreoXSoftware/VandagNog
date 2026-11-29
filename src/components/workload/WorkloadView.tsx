@@ -11,12 +11,13 @@ import {
   diffDays,
   isWorkingDay,
   isoDow,
+  parseDate,
   startOfDay,
   toDateString,
   type WorkCalendar,
 } from '@/components/gantt/ganttUtils';
 import { isOverdue, packByProject, type PlacedTask } from '@/lib/workload';
-import type { WorkItem } from '@/types/db';
+import type { WhosOut, WorkItem } from '@/types/db';
 import type { WorkloadPerson } from '@/hooks/useWorkloadData';
 
 export interface WorkloadRow {
@@ -30,6 +31,8 @@ interface Props {
   projectNameById: Map<string, string>;
   /** Parent names per task, outermost first (see useWorkloadData). */
   ancestorNamesById: Map<string, string[]>;
+  /** Leave per person (org_whos_out): shaded behind their bars. Leave never moves tasks. */
+  leaveByUser?: Map<string, WhosOut[]>;
 }
 
 const PEOPLE_W = 240;
@@ -83,7 +86,7 @@ function barColor(item: WorkItem, today: string): string {
   return 'bg-neutral-400 hover:bg-neutral-500 text-white dark:bg-neutral-600 dark:hover:bg-neutral-500';
 }
 
-export function WorkloadView({ rows, calendar, projectNameById, ancestorNamesById }: Props) {
+export function WorkloadView({ rows, calendar, projectNameById, ancestorNamesById, leaveByUser }: Props) {
   const t = useT();
   const today = toDateString(new Date());
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute only when the day changes
@@ -275,6 +278,35 @@ export function WorkloadView({ rows, calendar, projectNameById, ancestorNamesByI
   const todayIdx = diffDays(new Date(), viewStart);
   const todayX = todayIdx >= 0 && todayIdx <= effectiveDays ? axis.xOf(todayIdx) : null;
   const contentW = PEOPLE_W + axis.total;
+
+  // A person's leave as shaded spans behind their bars (approved solid, pending hatched).
+  function renderLeave(userId: string, height: number) {
+    const list = leaveByUser?.get(userId);
+    if (!list?.length) return null;
+    return list.map((l) => {
+      const s = parseDate(l.start_date);
+      const e = parseDate(l.end_date);
+      if (!s || !e) return null;
+      const a = diffDays(s, viewStart);
+      const b = diffDays(e, viewStart) + 1;
+      if (b < 0 || a > effectiveDays) return null;
+      const x = axis.xOf(Math.max(0, a));
+      const w = axis.xOf(Math.min(effectiveDays, b)) - x;
+      return (
+        <div
+          key={l.id}
+          title={t(l.status === 'pending' ? 'leave.statuses.pending' : 'leave.onLeave')}
+          className={cn(
+            'absolute top-0 pointer-events-none',
+            l.status === 'approved'
+              ? 'bg-teal-200/50 dark:bg-teal-800/30'
+              : 'bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,rgba(20,184,166,0.2)_4px,rgba(20,184,166,0.2)_8px)]',
+          )}
+          style={{ left: x, width: Math.max(w, 1), height }}
+        />
+      );
+    });
+  }
 
   function renderBars(placed: PlacedTask[]) {
     return placed.map((p) => {
@@ -499,6 +531,11 @@ export function WorkloadView({ rows, calendar, projectNameById, ancestorNamesByI
                       {t('workload.guest')}
                     </span>
                   )}
+                  {leaveByUser?.get(g.person.user_id)?.some((l) => l.status === 'approved' && l.start_date <= today && l.end_date >= today) && (
+                    <span className="shrink-0 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 px-1.5 h-4 inline-flex items-center text-[10px] font-medium">
+                      {t('leave.onLeave')}
+                    </span>
+                  )}
                   {g.overdueCount > 0 && (
                     <button
                       onClick={() => jumpToOldestOverdue(g.person.user_id)}
@@ -559,6 +596,7 @@ export function WorkloadView({ rows, calendar, projectNameById, ancestorNamesByI
                     </span>
                   </div>
                   <div className="relative" style={{ width: axis.total, height: pr.height }}>
+                    {renderLeave(g.person.user_id, pr.height)}
                     {renderBars(pr.placed)}
                   </div>
                 </div>

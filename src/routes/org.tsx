@@ -21,6 +21,7 @@ import { useCurrentOrg } from '@/lib/currentOrg';
 import { displayName } from '@/lib/userDisplay';
 import { env } from '@/lib/env';
 import { useT, type TKey } from '@/lib/i18n';
+import { OrgLeaveSection } from '@/components/leave/OrgLeaveSettings';
 import type { OrgMember, OrgRole, Organization, ProjectRole } from '@/types/db';
 
 const ROLES: OrgRole[] = ['owner', 'admin', 'member', 'guest'];
@@ -153,6 +154,8 @@ export function OrgPage() {
                 )}
               </Section>
             )}
+
+            {!org.is_personal && isAdmin && <OrgLeaveSection org={org} people={people} />}
 
             <Section title={t('orgs.guestsHeading', { count: guests.length })} hint={t('orgs.guestsHint')}>
               {isLoading ? (

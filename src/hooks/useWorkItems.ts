@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import type { Dependency, NonWorkingDay, Project, WorkItem } from '@/types/db';
+import type { Dependency, BlockingRange, Project, WorkItem } from '@/types/db';
 import { computeCascade, rollupDates } from '@/lib/cascade';
 import { buildCalendar } from '@/components/gantt/ganttUtils';
 import { markLocalWorkItemMutation } from '@/lib/localMutationGuard';
@@ -354,7 +354,7 @@ async function cascadeContext(qc: ReturnType<typeof useQueryClient>, projectId: 
     prevDeps ?? tasks?.dependencies.filter((d) => d.project_id === projectId) ?? [];
 
   const project = qc.getQueryData<Project>(projectKey(projectId));
-  const nonWorking = qc.getQueryData<NonWorkingDay[]>(nonWorkingDaysKey(projectId));
+  const nonWorking = qc.getQueryData<BlockingRange[]>(nonWorkingDaysKey(projectId));
   const calendar =
     (!project || !nonWorking ? tasks?.calendarByProject.get(projectId) : undefined) ??
     buildCalendar(project?.working_days ?? [1, 2, 3, 4, 5], nonWorking ?? []);

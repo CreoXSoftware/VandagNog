@@ -19,8 +19,9 @@ import { OrgsListPage } from '@/routes/orgs';
 import { OrgPage } from '@/routes/org';
 import { ClientsListPage } from '@/routes/clients';
 import { TrackerPage } from '@/routes/tracker';
-import { TrackerReportsPage } from '@/routes/trackerReports';
+import { ReportsPage } from '@/routes/reports';
 import { WorkloadPage } from '@/routes/workload';
+import { CalendarPage } from '@/routes/calendar';
 import { TasksPage } from '@/routes/tasks';
 import { FeedbackPage } from '@/routes/feedback';
 import { isTimeFilter, type TimeFilter } from '@/lib/tasksFilter';
@@ -132,10 +133,41 @@ const trackerRoute = createRoute({
   component: TrackerPage,
 });
 
+// Reports moved out of the tracker to their own page; old links still work.
 const trackerReportsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/tracker/reports',
-  component: TrackerReportsPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/reports', search: { tab: 'time' } });
+  },
+  component: () => null,
+});
+
+interface ReportsSearch {
+  tab?: 'time' | 'leave';
+}
+
+const reportsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/reports',
+  validateSearch: (s: Record<string, unknown>): ReportsSearch => ({
+    tab: s.tab === 'leave' ? 'leave' : s.tab === 'time' ? 'time' : undefined,
+  }),
+  component: ReportsPage,
+});
+
+interface CalendarSearch {
+  /** A leave request to open (from a notification). */
+  leave?: string;
+}
+
+const calendarRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/calendar',
+  validateSearch: (s: Record<string, unknown>): CalendarSearch => ({
+    leave: typeof s.leave === 'string' ? s.leave : undefined,
+  }),
+  component: CalendarPage,
 });
 
 const workloadRoute = createRoute({
@@ -197,7 +229,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   authCallbackRoute,
   inviteRoute,
-  appLayoutRoute.addChildren([indexRoute, tasksRoute, projectsListRoute, profileRoute, projectRoute, orgsListRoute, orgRoute, legacyTeamsRoute, clientsListRoute, trackerRoute, trackerReportsRoute, workloadRoute, feedbackRoute]),
+  appLayoutRoute.addChildren([indexRoute, tasksRoute, projectsListRoute, profileRoute, projectRoute, orgsListRoute, orgRoute, legacyTeamsRoute, clientsListRoute, trackerRoute, trackerReportsRoute, reportsRoute, workloadRoute, calendarRoute, feedbackRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

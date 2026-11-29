@@ -1,4 +1,4 @@
-import type { AppNotification, NotificationEvent } from '@/types/db';
+import type { AppNotification, FeedbackStatus, NotificationEvent } from '@/types/db';
 import type { TKey } from '@/lib/i18n';
 import { displayName } from '@/lib/userDisplay';
 import { feedbackPriorityKey, feedbackStatusKey } from '@/lib/feedbackDisplay';
@@ -9,13 +9,27 @@ export interface NotificationView {
   navigate: { projectId: string; itemId: string; tab?: 'comments' | 'details' } | null;
   /** feedback_*: the request to open on the Feedback page. */
   feedbackId: string | null;
+  /** leave_*: the request to open on the Calendar, and its organization. */
+  leave: { id: string; orgId: string | null } | null;
+}
+
+function fmtDay(s: string | undefined, locale: string): string {
+  if (!s) return '';
+  const d = new Date(s + 'T00:00:00');
+  return isNaN(d.getTime()) ? s : d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+function leaveRange(n: AppNotification, locale: string): string {
+  const a = fmtDay(n.payload?.start_date, locale);
+  const b = fmtDay(n.payload?.end_date, locale);
+  return a === b ? a : `${a} – ${b}`;
 }
 
 type T = (key: TKey, vars?: Record<string, string | number>) => string;
 
 const commentEvents = new Set<NotificationEvent>(['mentioned_in_comment', 'comment_on_assigned_item']);
 
-export function formatNotification(n: AppNotification, t: T): NotificationView {
+export function formatNotification(n: AppNotification, t: T, locale = 'en-ZA'): NotificationView {
   const actorName = n.actor ? displayName(n.actor) : null;
   const itemName = n.payload?.name || t('notifications.unknownItem');
   const projectName = n.project?.name ?? null;
@@ -79,9 +93,36 @@ export function formatNotification(n: AppNotification, t: T): NotificationView {
     case 'feedback_status':
       headline = t('notifications.events.feedback_status', {
         ...vars,
-        status: n.payload?.status ? t(feedbackStatusKey[n.payload.status]) : '',
+        status: n.payload?.status ? t(feedbackStatusKey[n.payload.status as FeedbackStatus]) : '',
       });
       break;
+    case 'leave_requested':
+    case 'leave_decided':
+    case 'leave_cancelled': {
+      const lv = {
+        ...vars,
+        actor: n.payload?.actor_name || vars.actor,
+        person: n.payload?.person_name || t('notifications.someone'),
+        type: n.payload?.leave_type ? t(`leave.types.${n.payload.leave_type}` as TKey).toLowerCase() : '',
+        range: leaveRange(n, locale),
+        days: String(n.payload?.days ?? ''),
+      };
+      const forMe = n.payload?.person_id === n.user_id;
+      if (n.event_type === 'leave_requested') {
+        headline = t(
+          n.payload?.status === 'approved' ? 'notifications.events.leave_recorded' : 'notifications.events.leave_requested',
+          lv,
+        );
+      } else if (n.event_type === 'leave_decided') {
+        headline = t(
+          n.payload?.status === 'declined' ? 'notifications.events.leave_declined' : 'notifications.events.leave_approved',
+          lv,
+        );
+      } else {
+        headline = t(forMe ? 'notifications.events.leave_cancelled_yours' : 'notifications.events.leave_cancelled', lv);
+      }
+      break;
+    }
     default:
       headline = String(n.event_type);
   }
@@ -107,5 +148,13 @@ export function formatNotification(n: AppNotification, t: T): NotificationView {
       ? n.entity_id
       : null;
 
-  return { headline, meta, navigate, feedbackId };
+  const leave =
+    n.event_type.startsWith('leave_') && n.entity_id
+      ? { id: n.entity_id, orgId: n.payload?.org_id ?? null }
+      : null;
+  if (leave && n.payload?.days != null) {
+    meta.push(t('leave.nDays', { n: String(n.payload.days).replace(/\.0$/, '') }));
+  }
+
+  return { headline, meta, navigate, feedbackId, leave };
 }

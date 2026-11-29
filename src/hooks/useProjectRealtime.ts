@@ -5,10 +5,13 @@ import { workItemsKey } from './useWorkItems';
 import { dependenciesKey } from './useDependencies';
 import { membersKey } from './useMembers';
 import { nonWorkingDaysKey } from './useNonWorkingDays';
+import { calendarEventsKey } from './useCalendarEvents';
 import { projectKey } from './useProjects';
 import { recentLocalWorkItemMutation } from '@/lib/localMutationGuard';
 
-export function useProjectRealtime(projectId: string | undefined) {
+// orgId: the project's org — its holidays and closures shape this project's
+// calendar too (calendar_events rows of the project carry the same org_id).
+export function useProjectRealtime(projectId: string | undefined, orgId?: string) {
   const qc = useQueryClient();
   const workItemsTimer = useRef<number | null>(null);
   useEffect(() => {
@@ -53,14 +56,23 @@ export function useProjectRealtime(projectId: string | undefined) {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'projects', filter: `id=eq.${projectId}` },
-        () => qc.invalidateQueries({ queryKey: projectKey(projectId) }),
-      )
-      .on(
+        () => {
+          qc.invalidateQueries({ queryKey: projectKey(projectId) });
+          // follow_org_holidays changes which ranges block the project.
+          qc.invalidateQueries({ queryKey: nonWorkingDaysKey(projectId) });
+        },
+      );
+    if (orgId) {
+      channel.on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'non_working_days', filter: `project_id=eq.${projectId}` },
-        () => qc.invalidateQueries({ queryKey: nonWorkingDaysKey(projectId) }),
-      )
-      .subscribe();
+        { event: '*', schema: 'public', table: 'calendar_events', filter: `org_id=eq.${orgId}` },
+        () => {
+          qc.invalidateQueries({ queryKey: nonWorkingDaysKey(projectId) });
+          qc.invalidateQueries({ queryKey: calendarEventsKey });
+        },
+      );
+    }
+    channel.subscribe();
 
     return () => {
       if (workItemsTimer.current != null) {
@@ -69,5 +81,5 @@ export function useProjectRealtime(projectId: string | undefined) {
       }
       supabase.removeChannel(channel);
     };
-  }, [projectId, qc]);
+  }, [projectId, orgId, qc]);
 }

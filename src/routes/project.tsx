@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearch, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { CheckCircle2, Pencil, RotateCcw } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useWorkItems } from '@/hooks/useWorkItems';
 import { useDependencies } from '@/hooks/useDependencies';
 import { useNonWorkingDays } from '@/hooks/useNonWorkingDays';
 import { useMembers, useMyRole } from '@/hooks/useMembers';
+import { useLeaveByUser } from '@/hooks/useLeave';
 import { WorkItemDrawer } from '@/components/workitem/WorkItemDrawer';
 import { GanttView } from '@/components/gantt/GanttView';
 import { CalendarView } from '@/components/calendar/CalendarView';
@@ -29,11 +30,10 @@ export function ProjectPage() {
   const nav = useNavigate();
   const t = useT();
 
-  useProjectRealtime(projectId);
-
   const [editOpen, setEditOpen] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const { data: project, isLoading: projectLoading } = useProject(projectId);
+  useProjectRealtime(projectId, project?.org_id);
   const { data: workItems = [] } = useWorkItems(projectId);
   const { data: dependencies = [] } = useDependencies(projectId);
   const { data: nonWorkingDays = [] } = useNonWorkingDays(projectId);
@@ -41,6 +41,19 @@ export function ProjectPage() {
   const { data: role } = useMyRole(projectId);
   const setCompleted = useSetProjectCompleted();
   const { org, setOrgId } = useCurrentOrg();
+
+  // Leave of anyone in the org over the project's span: the Gantt and the
+  // task drawer warn when an assignee is out (leave never moves tasks).
+  const [spanFrom, spanTo] = useMemo(() => {
+    let a = '';
+    let b = '';
+    for (const w of workItems) {
+      if (w.start_date && (!a || w.start_date < a)) a = w.start_date;
+      if (w.end_date && (!b || w.end_date > b)) b = w.end_date;
+    }
+    return [a, b];
+  }, [workItems]);
+  const { byUser: leaveByUser } = useLeaveByUser(project?.org_id, spanFrom, spanTo, !!spanFrom && !!spanTo);
 
   // Opening a project of another organization (a link, a notification) makes
   // that org the current one, so the top bar and every list match it. Once per
@@ -174,15 +187,11 @@ export function ProjectPage() {
             onCreate={createdItem}
             canEdit={canEdit}
             selectedId={search.item}
+            leaveByUser={leaveByUser}
           />
         )}
         {view === 'calendar' && (
-          <CalendarView
-            projectId={projectId}
-            workingDays={project.working_days}
-            nonWorkingDays={nonWorkingDays}
-            canEdit={canEdit}
-          />
+          <CalendarView project={project} canEdit={canEdit} isOwner={isOwner} />
         )}
         {view === 'members' && (
           <MembersPanel project={project} members={members} myRole={myRole} />
@@ -203,6 +212,7 @@ export function ProjectPage() {
           onNameFocused={() => setCreatedId(null)}
           onClose={() => selectItem(undefined)}
           onNavigate={(id) => selectItem(id)}
+          orgId={project.org_id}
         />
       )}
       {isOwner && <EditProjectDialog project={project} open={editOpen} onOpenChange={setEditOpen} />}

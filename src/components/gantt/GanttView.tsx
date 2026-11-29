@@ -1,7 +1,10 @@
 import { useMemo, useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { CalendarCheck, ChevronDown, ChevronRight, ZoomIn, ZoomOut, Plus, Trash2, ListPlus, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
+import { CalendarCheck, ChevronDown, ChevronRight, ZoomIn, ZoomOut, Plus, Trash2, ListPlus, ChevronsDownUp, ChevronsUpDown, Plane } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Dependency, NonWorkingDay, WorkItem } from '@/types/db';
+import type { Dependency, BlockingRange, WhosOut, WorkItem } from '@/types/db';
+import { leaveOverlapping } from '@/hooks/useLeave';
+import { leaveWarningText, localeOf } from '@/components/leave/leaveFormat';
+import { displayName } from '@/lib/userDisplay';
 import { useCreateWorkItem, useDeleteWorkItem, useReorderWorkItems, useRescheduleFrom, useSetPlannedRange } from '@/hooks/useWorkItems';
 import { hasPlannedRange } from '@/lib/plannedRange';
 import { ancestorChain, computeReparentUpdates } from '@/lib/workItemTree';
@@ -49,12 +52,14 @@ interface Props {
   workItems: WorkItem[];
   dependencies: Dependency[];
   workingDays: number[];
-  nonWorkingDays: NonWorkingDay[];
+  nonWorkingDays: BlockingRange[];
   members: ProjectMember[];
   onSelect: (id: string) => void;
   onCreate: (id: string) => void;
   canEdit: boolean;
   selectedId?: string;
+  /** Leave per person: a task whose assignee is out during it gets a warning icon. */
+  leaveByUser?: Map<string, WhosOut[]>;
 }
 
 interface FlatRow {
@@ -99,7 +104,7 @@ const TREE_WIDTH_KEY = 'gantt.treeWidth';
 // Horizontal drag distance (px) before a row drag is treated as a level change.
 const LEVEL_DRAG_THRESHOLD = 24;
 
-export function GanttView({ projectId, workItems, dependencies, workingDays, nonWorkingDays, members, onSelect, onCreate, canEdit, selectedId }: Props) {
+export function GanttView({ projectId, workItems, dependencies, workingDays, nonWorkingDays, members, onSelect, onCreate, canEdit, selectedId, leaveByUser }: Props) {
   const reschedule = useRescheduleFrom();
   const setRange = useSetPlannedRange();
   const create = useCreateWorkItem();
@@ -1107,6 +1112,19 @@ export function GanttView({ projectId, workItems, dependencies, workingDays, non
                     />
                   )}
                   <span className="text-xs truncate flex-1">{r.item.name}</span>
+                  {(() => {
+                    const it = r.item;
+                    if (!leaveByUser || !it.assignee_id || !it.start_date || !it.end_date) return null;
+                    const out = leaveOverlapping(leaveByUser, it.assignee_id, it.start_date, it.end_date);
+                    if (out.length === 0) return null;
+                    const who = displayName(members.find((m) => m.user_id === it.assignee_id));
+                    const tip = leaveWarningText(t, localeOf(lang), who, out);
+                    return (
+                      <span title={tip} aria-label={tip} className="shrink-0 text-teal-600 dark:text-teal-400">
+                        <Plane size={11} />
+                      </span>
+                    );
+                  })()}
                   <span className="text-[10px] text-neutral-400 dark:text-neutral-500 w-7 text-right tabular-nums group-hover:hidden">{formatWorkDuration(wd)}</span>
                   <span className="text-[10px] text-neutral-400 dark:text-neutral-500 w-7 text-right tabular-nums group-hover:hidden">{r.item.progress}%</span>
                   {canEdit && (

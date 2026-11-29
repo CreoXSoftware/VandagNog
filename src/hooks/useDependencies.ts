@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { supabase } from '@/lib/supabase';
-import type { Dependency, DependencyType, NonWorkingDay, Project, WorkItem } from '@/types/db';
+import type { Dependency, DependencyType, BlockingRange, Project, WorkItem } from '@/types/db';
 import { computeCascade, computeRebindShift } from '@/lib/cascade';
 import { buildCalendar } from '@/components/gantt/ganttUtils';
 import { markLocalWorkItemMutation } from '@/lib/localMutationGuard';
@@ -64,7 +64,7 @@ export function useCreateDependency() {
       if (!pred || !succ) return { prev, prevDeps };
 
       const project = qc.getQueryData<Project>(projectKey(input.project_id));
-      const nonWorking = qc.getQueryData<NonWorkingDay[]>(nonWorkingDaysKey(input.project_id)) ?? [];
+      const nonWorking = qc.getQueryData<BlockingRange[]>(nonWorkingDaysKey(input.project_id)) ?? [];
       const calendar = buildCalendar(project?.working_days ?? [1, 2, 3, 4, 5], nonWorking);
 
       const provisionalDep: Dependency = {
@@ -163,7 +163,7 @@ export function useUpdateDependency() {
       const succ = prev.find((w) => w.id === dep.successor_id);
       if (pred && succ) {
         const project = qc.getQueryData<Project>(projectKey(input.project_id));
-        const nonWorking = qc.getQueryData<NonWorkingDay[]>(nonWorkingDaysKey(input.project_id)) ?? [];
+        const nonWorking = qc.getQueryData<BlockingRange[]>(nonWorkingDaysKey(input.project_id)) ?? [];
         const calendar = buildCalendar(project?.working_days ?? [1, 2, 3, 4, 5], nonWorking);
         const mergedDeps = prevDeps.map((d) => (d.id === input.id ? updatedDep : d));
         // Inequality model: relaxing lag (binding moves earlier) leaves succ in

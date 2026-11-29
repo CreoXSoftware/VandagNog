@@ -6,7 +6,9 @@ import { formatDistanceToNow } from '@/lib/time';
 import { useMarkAllRead, useMarkNotificationRead, useNotifications } from '@/hooks/useNotifications';
 import { feedbackKey } from '@/hooks/useFeedback';
 import type { AppNotification } from '@/types/db';
-import { useT } from '@/lib/i18n';
+import { useI18n, useT } from '@/lib/i18n';
+import { useCurrentOrg } from '@/lib/currentOrg';
+import { leaveKey } from '@/hooks/useLeave';
 import { formatNotification } from '@/lib/notificationFormat';
 
 export function NotificationBell() {
@@ -16,11 +18,14 @@ export function NotificationBell() {
   const markAll = useMarkAllRead();
   const unread = data.filter((n) => !n.read_at).length;
   const t = useT();
+  const { lang } = useI18n();
+  const locale = lang === 'af' ? 'af-ZA' : 'en-ZA';
   const nav = useNavigate();
   const qc = useQueryClient();
+  const { org, orgs, setOrgId } = useCurrentOrg();
 
   function handleClick(n: AppNotification) {
-    const view = formatNotification(n, t);
+    const view = formatNotification(n, t, locale);
     if (!n.read_at) markRead.mutate(n.id);
     if (view.navigate) {
       nav({
@@ -36,6 +41,12 @@ export function NotificationBell() {
       // The list may predate the request (or its new status).
       void qc.invalidateQueries({ queryKey: feedbackKey });
       nav({ to: '/feedback', search: { request: view.feedbackId } });
+    } else if (view.leave) {
+      // Leave lives on the Calendar of its organization.
+      const target = view.leave.orgId;
+      if (target && target !== org.id && orgs.some((o) => o.id === target)) setOrgId(target);
+      void qc.invalidateQueries({ queryKey: leaveKey });
+      nav({ to: '/calendar', search: { leave: view.leave.id } });
     }
     setOpen(false);
   }
@@ -73,9 +84,9 @@ export function NotificationBell() {
               <div className="px-3 py-6 text-sm text-neutral-500 dark:text-neutral-400 text-center">{t('notifications.none')}</div>
             ) : (
               data.map((n) => {
-                const view = formatNotification(n, t);
+                const view = formatNotification(n, t, locale);
                 const created = new Date(n.created_at);
-                const clickable = !!view.navigate || !!view.feedbackId || !n.read_at;
+                const clickable = !!view.navigate || !!view.feedbackId || !!view.leave || !n.read_at;
                 return (
                   <button
                     key={n.id}

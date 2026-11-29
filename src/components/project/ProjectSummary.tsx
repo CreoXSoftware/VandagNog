@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { CalendarRange, Clock, ListChecks, BarChart3, Users, CalendarOff } from 'lucide-react';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/Tooltip';
-import type { NonWorkingDay, ProjectMember, WorkItem } from '@/types/db';
+import type { BlockingRange, ProjectMember, WorkItem } from '@/types/db';
 import {
   buildCalendar,
   countWorkingDays,
@@ -13,7 +13,7 @@ import { useI18n, useT } from '@/lib/i18n';
 interface Props {
   workItems: WorkItem[];
   workingDays: number[];
-  nonWorkingDays: NonWorkingDay[];
+  nonWorkingDays: BlockingRange[];
   members: ProjectMember[];
 }
 

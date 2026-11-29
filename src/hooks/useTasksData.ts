@@ -4,6 +4,7 @@ import { buildCalendar, type WorkCalendar } from '@/components/gantt/ganttUtils'
 import { displayName } from '@/lib/userDisplay';
 import { useCurrentOrg } from '@/lib/currentOrg';
 import { fetchOrgProjectMembers } from './useOrgs';
+import { fetchBlockingRanges } from './useNonWorkingDays';
 import type { Dependency, ProjectRole, WorkItem } from '@/types/db';
 
 export interface TasksPerson {
@@ -91,22 +92,15 @@ export function useTasksData() {
           ? supabase.from('work_items').select('*').in('project_id', projectIds).is('deleted_at', null)
           : empty,
         projectIds.length ? supabase.from('dependencies').select('*').in('project_id', projectIds) : empty,
-        projectIds.length
-          ? supabase.from('non_working_days').select('project_id,start_date,end_date').in('project_id', projectIds)
-          : empty,
+        fetchBlockingRanges(projectIds),
         fetchOrgProjectMembers(org.id),
       ]);
       if (wRes.error) throw wRes.error;
       if (dRes.error) throw dRes.error;
-      if (nRes.error) throw nRes.error;
 
       const items = (wRes.data ?? []) as WorkItem[];
       const dependencies = (dRes.data ?? []) as Dependency[];
-      const nonWorking = (nRes.data ?? []) as {
-        project_id: string;
-        start_date: string;
-        end_date: string;
-      }[];
+      const nonWorking = nRes;
 
       const membership: Record<string, string[]> = {};
       const projectTeam: Record<string, string[]> = {};

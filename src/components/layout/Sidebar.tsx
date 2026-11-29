@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { FolderKanban, Network, Timer, ChevronLeft, ChevronRight, Building2, Gauge, ListTodo, MessageSquarePlus } from 'lucide-react';
+import { BarChart3, CalendarDays, FolderKanban, Network, Timer, ChevronLeft, ChevronRight, Building2, Gauge, ListTodo, MessageSquarePlus } from 'lucide-react';
 import { useT, type TKey } from '@/lib/i18n';
 
 interface NavItem {
@@ -17,10 +17,12 @@ interface NavItem {
 const items: NavItem[] = [
   { to: '/tasks', labelKey: 'nav.tasks', icon: ListTodo, matchPrefix: '/tasks' },
   { to: '/projects', labelKey: 'nav.projects', icon: FolderKanban, matchPrefix: '/projects' },
+  { to: '/calendar', labelKey: 'nav.calendar', icon: CalendarDays, matchPrefix: '/calendar' },
   { to: '/orgs', labelKey: 'nav.orgs', icon: Network, matchPrefix: '/orgs' },
   { to: '/clients', labelKey: 'nav.clients', icon: Building2, matchPrefix: '/clients' },
   { to: '/workload', labelKey: 'nav.workload', icon: Gauge, matchPrefix: '/workload' },
   { to: '/tracker', labelKey: 'nav.tracker', icon: Timer, matchPrefix: '/tracker' },
+  { to: '/reports', labelKey: 'nav.reports', icon: BarChart3, matchPrefix: '/reports' },
 ];
 
 // Pinned to the bottom of the sidebar, apart from the pages.

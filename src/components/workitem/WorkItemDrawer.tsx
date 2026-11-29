@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/Select';
 import { DisabledHint } from '@/components/ui/DisabledHint';
 import { WorkingDayPicker } from '@/components/ui/WorkingDayPicker';
 import { cn, formatDate } from '@/lib/utils';
-import type { Dependency, NonWorkingDay, ProjectMember, WorkItem } from '@/types/db';
+import type { Dependency, BlockingRange, ProjectMember, WorkItem } from '@/types/db';
 import { CalendarCheck, TriangleAlert } from 'lucide-react';
 import { useUpdateWorkItem, useRescheduleFrom, useSetPlannedRange } from '@/hooks/useWorkItems';
 import { buildCalendar, parseDate, toDateString, type WorkCalendar } from '@/components/gantt/ganttUtils';
@@ -19,6 +19,8 @@ import { toast } from 'sonner';
 import { Avatar } from '@/components/ui/Avatar';
 import { displayName } from '@/lib/userDisplay';
 import { useT } from '@/lib/i18n';
+import { useCurrentOrg } from '@/lib/currentOrg';
+import { AssigneeLeaveWarning } from '@/components/leave/AssigneeLeaveWarning';
 import {
   parseDurationInput,
   workItemDurationLabel,
@@ -31,7 +33,7 @@ interface Props {
   allItems: WorkItem[];
   dependencies: Dependency[];
   workingDays: number[];
-  nonWorkingDays: NonWorkingDay[];
+  nonWorkingDays: BlockingRange[];
   members: ProjectMember[];
   canEdit: boolean;
   autoFocusName?: boolean;
@@ -42,9 +44,12 @@ interface Props {
   onDescriptionFocused?: () => void;
   onClose: () => void;
   onNavigate: (id: string) => void;
+  /** The project's organization, for the assignee's leave (default: the current one). */
+  orgId?: string;
 }
 
-export function WorkItemDrawer({ workItem, allItems, dependencies, workingDays, nonWorkingDays, members, canEdit, autoFocusName, autoFocusDescription, initialTab, onNameFocused, onDescriptionFocused, onClose, onNavigate }: Props) {
+export function WorkItemDrawer({ workItem, allItems, dependencies, workingDays, nonWorkingDays, members, canEdit, autoFocusName, autoFocusDescription, initialTab, onNameFocused, onDescriptionFocused, onClose, onNavigate, orgId }: Props) {
+  const { org: currentOrg } = useCurrentOrg();
   const update = useUpdateWorkItem();
   const reschedule = useRescheduleFrom();
   const setRange = useSetPlannedRange();
@@ -396,6 +401,13 @@ export function WorkItemDrawer({ workItem, allItems, dependencies, workingDays, 
               </Select>
             </DisabledHint>
           </div>
+          <AssigneeLeaveWarning
+            orgId={orgId ?? currentOrg.id}
+            userId={workItem.assignee_id}
+            name={displayName(members.find((m) => m.user_id === workItem.assignee_id))}
+            start={workItem.start_date}
+            end={workItem.end_date}
+          />
         </Field>
 
         <Field label={t('workItem.progress', { pct: sliderValue })}>

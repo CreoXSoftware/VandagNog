@@ -7,6 +7,10 @@ import { toDateString } from '@/components/gantt/ganttUtils';
 import { isOverdue } from '@/lib/workload';
 import { loadWorkloadPrefs, saveWorkloadPrefs } from '@/lib/workloadPrefs';
 import { useAuth } from '@/hooks/useAuth';
+import { useCurrentOrg } from '@/lib/currentOrg';
+import { orgRoleAtLeast } from '@/hooks/useOrgs';
+import { useLeaveByUser } from '@/hooks/useLeave';
+import { addDays } from '@/components/gantt/ganttUtils';
 import type { WorkItem } from '@/types/db';
 
 export function WorkloadPage() {
@@ -14,6 +18,18 @@ export function WorkloadPage() {
   const { data, isLoading, error } = useWorkloadData();
   const { user } = useAuth();
   const me = user?.id ?? null;
+  const { org } = useCurrentOrg();
+  // Leave from two months back to a year ahead, shaded behind each person's bars.
+  const [leaveFrom, leaveTo] = useMemo(() => {
+    const now = new Date();
+    return [toDateString(addDays(now, -60)), toDateString(addDays(now, 365))];
+  }, []);
+  const { byUser: leaveByUser } = useLeaveByUser(
+    org.id,
+    leaveFrom,
+    leaveTo,
+    !org.is_personal && orgRoleAtLeast(org.my_role, 'member'),
+  );
 
   const [prefs0] = useState(loadWorkloadPrefs);
   const [projectIds, setProjectIds] = useState<string[]>(prefs0.projectIds);
@@ -121,6 +137,7 @@ export function WorkloadPage() {
             calendar={data!.calendar}
             projectNameById={projectNameById}
             ancestorNamesById={data!.ancestorNamesById}
+            leaveByUser={leaveByUser}
           />
         )}
       </div>

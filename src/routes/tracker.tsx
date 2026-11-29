@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Upload } from 'lucide-react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useT } from '@/lib/i18n';
 import { LiveTimerCard } from '@/components/tracker/LiveTimerCard';
 import { ManualEntryForm } from '@/components/tracker/ManualEntryForm';
@@ -15,8 +15,6 @@ type Mode = 'live' | 'manual';
 
 export function TrackerPage() {
   const t = useT();
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  const onReports = path.startsWith('/tracker/reports');
 
   const [mode, setMode] = useState<Mode>('live');
   // Shared between live + manual so toggling keeps the target and the note.
@@ -51,7 +49,7 @@ export function TrackerPage() {
               <Upload size={13} />
               {t('tracker.import.open')}
             </Button>
-            <PageTabs onReports={onReports} />
+            <PageTabs />
           </div>
         </div>
         <TimeImportDialog open={importOpen} onOpenChange={setImportOpen} />
@@ -103,29 +101,20 @@ function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void 
   );
 }
 
-function PageTabs({ onReports }: { onReports: boolean }) {
+function PageTabs() {
   const t = useT();
   return (
     <div className="inline-flex bg-neutral-100 dark:bg-neutral-800 rounded p-0.5">
       <Link
         to="/tracker"
-        className={cn(
-          'px-3 h-7 text-xs rounded inline-flex items-center',
-          !onReports
-            ? 'bg-white dark:bg-neutral-900 shadow-sm text-neutral-900 dark:text-neutral-100'
-            : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700',
-        )}
+        className="px-3 h-7 text-xs rounded inline-flex items-center bg-white dark:bg-neutral-900 shadow-sm text-neutral-900 dark:text-neutral-100"
       >
         {t('tracker.tabTrack')}
       </Link>
       <Link
-        to="/tracker/reports"
-        className={cn(
-          'px-3 h-7 text-xs rounded inline-flex items-center',
-          onReports
-            ? 'bg-white dark:bg-neutral-900 shadow-sm text-neutral-900 dark:text-neutral-100'
-            : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700',
-        )}
+        to="/reports"
+        search={{ tab: 'time' }}
+        className="px-3 h-7 text-xs rounded inline-flex items-center text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700"
       >
         {t('tracker.tabReports')}
       </Link>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { formatHoursDecimal, isoDate, weekStartIso } from '@/lib/timeFormat';
-import type { ReportRow } from '@/lib/exporters/trackerExports';
+import type { ReportRow } from '@/lib/reportLayout';
 
 // Minimal charts over the filtered report rows: hours over time and a ranked
 // breakdown. Both are one series, so a single hue carries them and there is no

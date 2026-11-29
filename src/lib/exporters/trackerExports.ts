@@ -1,49 +1,54 @@
 // Tracker report exporters: CSV, Excel, PDF.
 // All inputs are already access-checked upstream (RLS + filter pipeline).
+//
+// Each renders the report lines the Reports page shows (lib/reportLayout
+// buildReport), in its visible columns and order: group headers, summed lines,
+// subtotals and the grand total come out exactly as on screen.
 
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatHM, formatHoursDecimal } from '@/lib/timeFormat';
 import { downloadBlob } from '@/lib/download';
+import { NUMERIC_COLUMNS, type ColumnId, type ReportLine } from '@/lib/reportLayout';
 
-export interface ReportRow {
-  client: string;
-  project: string;
-  task: string;
-  user: string;
-  date: string;
-  start: string;
-  end: string;
-  durationMs: number;
-  notes: string;
-}
-
-export interface ReportSummary {
+export interface ReportExport {
+  title: string;
+  columns: { id: ColumnId; label: string }[];
+  lines: ReportLine[];
   totalMs: number;
   range: { since: string; until: string };
   filters: string[];
-  rows: ReportRow[];
+  /** Meta sheet / PDF heading labels. */
+  labels: { range: string; totalHours: string; totalDuration: string; filters: string };
 }
 
-const HEADERS = ['Client', 'Project', 'Task', 'User', 'Date', 'Start', 'End', 'Hours', 'Duration', 'Notes'];
+// Task tree depth as leading spaces: the only indent CSV and Excel cells keep.
+const INDENT = '    ';
 
-function rowAsArray(r: ReportRow): (string | number)[] {
-  return [r.client, r.project, r.task, r.user, r.date, r.start, r.end, Number(formatHoursDecimal(r.durationMs)), formatHM(r.durationMs), r.notes];
+function cell(line: ReportLine, col: ColumnId, indent: boolean): string | number {
+  if (col === 'hours') return line.ms == null ? '' : Number(formatHoursDecimal(line.ms));
+  if (col === 'duration') return line.ms == null ? '' : formatHM(line.ms);
+  const text = line.text[col] ?? '';
+  const depth = line.indent[col] ?? 0;
+  return indent && text && depth ? INDENT.repeat(depth) + text : text;
 }
 
-function fileBase(s: ReportSummary): string {
+function body(s: ReportExport, indent: boolean): (string | number)[][] {
+  return s.lines.map((l) => s.columns.map((c) => cell(l, c.id, indent)));
+}
+
+function fileBase(s: ReportExport): string {
   return `time-report_${s.range.since}_${s.range.until}`;
 }
 
 // CSV ------------------------------------------------------------------------
 
-export function exportCSV(s: ReportSummary): void {
-  const lines = [HEADERS.join(',')];
-  for (const r of s.rows) lines.push(rowAsArray(r).map(csvField).join(','));
-  lines.push('');
-  lines.push(['', '', '', '', '', '', 'Total', Number(formatHoursDecimal(s.totalMs)), formatHM(s.totalMs), ''].map(csvField).join(','));
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+export function exportCSV(s: ReportExport): void {
+  const lines = [s.columns.map((c) => csvField(c.label)).join(',')];
+  for (const r of body(s, true)) lines.push(r.map(csvField).join(','));
+  // The BOM makes Excel read UTF-8 (› and “” in task names).
+  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   downloadBlob(blob, `${fileBase(s)}.csv`);
 }
 
@@ -55,27 +60,24 @@ function csvField(v: string | number): string {
 
 // Excel ----------------------------------------------------------------------
 
-export function exportExcel(s: ReportSummary): void {
+export function exportExcel(s: ReportExport): void {
   const wb = XLSX.utils.book_new();
 
-  const data: (string | number)[][] = [HEADERS];
-  for (const r of s.rows) data.push(rowAsArray(r));
-  data.push([]);
-  data.push(['', '', '', '', '', '', 'Total', Number(formatHoursDecimal(s.totalMs)), formatHM(s.totalMs), '']);
+  const data: (string | number)[][] = [s.columns.map((c) => c.label), ...body(s, true)];
   const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [
-    { wch: 18 }, { wch: 22 }, { wch: 36 }, { wch: 18 }, { wch: 12 }, { wch: 7 }, { wch: 7 }, { wch: 8 }, { wch: 10 }, { wch: 40 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Entries');
+  ws['!cols'] = s.columns.map((c) => ({ wch: columnWidth(c.id) }));
+  // Outline levels, so Excel can fold each group (the +/- in the margin).
+  // The header row and a group's own header / subtotal stay at its parent's level.
+  ws['!rows'] = [{}, ...s.lines.map((l) => (l.ancestors.length ? { level: Math.min(l.ancestors.length, 7) } : {}))];
+  XLSX.utils.book_append_sheet(wb, ws, 'Report');
 
-  // Meta sheet
   const meta: (string | number)[][] = [
-    ['Time report'],
-    ['Range', `${s.range.since} → ${s.range.until}`],
-    ['Total hours', Number(formatHoursDecimal(s.totalMs))],
-    ['Total (HM)', formatHM(s.totalMs)],
+    [s.title],
+    [s.labels.range, `${s.range.since} → ${s.range.until}`],
+    [s.labels.totalHours, Number(formatHoursDecimal(s.totalMs))],
+    [s.labels.totalDuration, formatHM(s.totalMs)],
     [],
-    ['Filters'],
+    [s.labels.filters],
     ...s.filters.map((f) => ['', f]),
   ];
   const metaWs = XLSX.utils.aoa_to_sheet(meta);
@@ -85,39 +87,56 @@ export function exportExcel(s: ReportSummary): void {
   XLSX.writeFile(wb, `${fileBase(s)}.xlsx`);
 }
 
+function columnWidth(col: ColumnId): number {
+  switch (col) {
+    case 'task': return 40;
+    case 'notes': return 40;
+    case 'project': return 24;
+    case 'client':
+    case 'user': return 20;
+    case 'date':
+    case 'week': return 12;
+    case 'month': return 9;
+    case 'start':
+    case 'end':
+    case 'hours': return 8;
+    case 'duration': return 10;
+    default: return 22; // Task L1…
+  }
+}
+
 // PDF ------------------------------------------------------------------------
 
-export function exportPDF(s: ReportSummary): void {
+export function exportPDF(s: ReportExport): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
 
   doc.setFontSize(14);
-  doc.text('Time report', 40, 40);
+  doc.text(s.title, 40, 40);
   doc.setFontSize(10);
   doc.setTextColor(100);
-  doc.text(`Range: ${s.range.since} → ${s.range.until}`, 40, 58);
-  doc.text(`Total: ${formatHM(s.totalMs)} (${formatHoursDecimal(s.totalMs)} h)`, 40, 72);
+  doc.text(`${s.labels.range}: ${s.range.since} → ${s.range.until}`, 40, 58);
+  doc.text(`${s.labels.totalDuration}: ${formatHM(s.totalMs)} (${formatHoursDecimal(s.totalMs)} h)`, 40, 72);
   if (s.filters.length) {
-    doc.text(`Filters: ${s.filters.join('  ·  ')}`, 40, 86);
+    doc.text(`${s.labels.filters}: ${s.filters.join('  ·  ')}`, 40, 86);
   }
   doc.setTextColor(0);
 
+  const numericIdx = new Set(s.columns.flatMap((c, i) => (NUMERIC_COLUMNS.has(c.id) ? [i] : [])));
   autoTable(doc, {
     startY: 100,
-    head: [HEADERS],
-    body: s.rows.map((r) => rowAsArray(r).map(String)),
+    head: [s.columns.map((c) => c.label)],
+    body: body(s, false).map((r) => r.map(String)),
     styles: { fontSize: 8, cellPadding: 4 },
     headStyles: { fillColor: [240, 240, 240], textColor: 30, fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 80 },
-      1: { cellWidth: 100 },
-      2: { cellWidth: 160 },
-      3: { cellWidth: 80 },
-      4: { cellWidth: 60 },
-      5: { cellWidth: 40 },
-      6: { cellWidth: 40 },
-      7: { cellWidth: 40, halign: 'right' },
-      8: { cellWidth: 50, halign: 'right' },
-      9: { cellWidth: 'auto' },
+    columnStyles: Object.fromEntries([...numericIdx].map((i) => [i, { halign: 'right' as const, cellWidth: 50 }])),
+    didParseCell: (data) => {
+      if (data.section !== 'body') return;
+      const line = s.lines[data.row.index];
+      if (!line) return;
+      if (line.kind !== 'detail') data.cell.styles.fontStyle = 'bold';
+      if (line.kind === 'subtotal' || line.kind === 'grand') data.cell.styles.fillColor = [246, 246, 246];
+      const depth = line.indent[s.columns[data.column.index]?.id] ?? 0;
+      if (depth) data.cell.styles.cellPadding = { top: 4, bottom: 4, right: 4, left: 4 + depth * 10 };
     },
   });
 
