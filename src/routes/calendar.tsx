@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { CalendarPlus, ChevronLeft, ChevronRight, Plane, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plane, Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { useI18n, useT, type TKey } from '@/lib/i18n';
@@ -9,7 +10,7 @@ import { displayName } from '@/lib/userDisplay';
 import { useAuth } from '@/hooks/useAuth';
 import { orgRoleAtLeast, useOrgMembers } from '@/hooks/useOrgs';
 import { useProjects } from '@/hooks/useProjects';
-import { useOrgCalendarEvents } from '@/hooks/useCalendarEvents';
+import { useOrgCalendarEvents, useOrgSaHolidays, useSetOrgSaHolidays } from '@/hooks/useCalendarEvents';
 import {
   useIsLeaveManager,
   useLeaveRealtime,
@@ -18,7 +19,6 @@ import {
 } from '@/hooks/useLeave';
 import { addDays, isoDow, parseDate, startOfDay, toDateString } from '@/components/gantt/ganttUtils';
 import { EventDialog, type EventDialogState } from '@/components/calendar/EventDialog';
-import { SaHolidaysDialog } from '@/components/calendar/SaHolidaysDialog';
 import { KIND_CELL, KIND_CHIP, KIND_DOT, KIND_ORDER } from '@/components/calendar/calendarKinds';
 import { LeaveRequestDialog } from '@/components/leave/LeaveRequestDialog';
 import { LeaveDetailDialog } from '@/components/leave/LeaveDetailDialog';
@@ -98,7 +98,6 @@ export function CalendarPage() {
   const [layers, setLayers] = useState<Set<Layer>>(loadLayers);
   const [view, setViewState] = useState<View>(loadView);
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
-  const [holidaysOpen, setHolidaysOpen] = useState(false);
   const [requestAt, setRequestAt] = useState<{ start?: string; end?: string } | null>(null);
   const [openLeave, setOpenLeave] = useState<{ id: string; fallback?: WhosOut } | null>(null);
   const shownLeaveId = openLeave?.id ?? search.leave ?? null;
@@ -118,6 +117,20 @@ export function CalendarPage() {
   const { data: leave = [] } = useWhosOut(org.id, toDateString(gridStart), toDateString(gridEnd), leaveOn);
   const { data: pending = [] } = useLeaveRequests(isManager ? org.id : undefined, { status: ['pending'] });
   const toApprove = pending.filter((r) => r.user_id !== myId);
+  const { data: saOn = false, isLoading: saLoading } = useOrgSaHolidays(org.id, isAdmin);
+  const setSa = useSetOrgSaHolidays();
+
+  function toggleSa() {
+    const on = !saOn;
+    if (!on && !confirm(t('holidays.confirmOff'))) return;
+    setSa.mutate(
+      { orgId: org.id, on },
+      {
+        onSuccess: () => toast.success(t(on ? 'holidays.turnedOn' : 'holidays.turnedOff')),
+        onError: (e) => toast.error((e as Error).message),
+      },
+    );
+  }
 
   const visible = useMemo(() => events.filter((e) => layers.has(layerOf(e))), [events, layers]);
   const visibleLeave = useMemo(() => (layers.has('leave') ? leave : []), [layers, leave]);
@@ -235,9 +248,18 @@ export function CalendarPage() {
           </div>
           {isAdmin && (
             <>
-              <Button size="sm" variant="outline" onClick={() => setHolidaysOpen(true)}>
-                <CalendarPlus size={12} /> {t('orgCalendar.addHolidays')}
-              </Button>
+              <label
+                className="h-8 px-2 flex items-center gap-1.5 text-xs rounded border border-neutral-300 dark:border-neutral-700 cursor-pointer"
+                title={t('holidays.switchHint')}
+              >
+                <input
+                  type="checkbox"
+                  checked={saOn}
+                  disabled={saLoading || setSa.isPending}
+                  onChange={toggleSa}
+                />
+                {t('holidays.switch')}
+              </label>
               <Button size="sm" variant="outline" onClick={() => setDialog({ mode: 'new', start: todayStr, end: todayStr })}>
                 <Plus size={12} /> {t('orgCalendar.add')}
               </Button>
@@ -477,12 +499,6 @@ export function CalendarPage() {
         orgId={org.id}
         projectId={null}
         canEdit={isAdmin}
-      />
-      <SaHolidaysDialog
-        open={holidaysOpen}
-        onClose={() => setHolidaysOpen(false)}
-        orgId={org.id}
-        initialYear={month.getFullYear()}
       />
       {leaveOn && myId && (
         <>

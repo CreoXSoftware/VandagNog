@@ -1,3 +1,4 @@
+-- ALREADY APPLIED (checked 2026-11-29): report_templates is live, so this no longer runs.
 -- =====================================================================
 -- Time report templates, shared within an organization.
 --

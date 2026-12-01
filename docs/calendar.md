@@ -27,12 +27,18 @@ button (calls `reschedule_project`).
 
 - One org holiday list (South Africa). `region` is not modelled yet; add a
   holiday-set table if a second country is ever needed.
-- Owners/admins: *Add SA public holidays for {year}* generates New Year's Day,
-  Human Rights Day, Good Friday, Family Day, Freedom Day, Workers' Day, Youth
-  Day, National Women's Day, Heritage Day, Day of Reconciliation, Christmas Day,
-  Day of Goodwill, plus the Monday after any that fall on a Sunday. Dates that
-  already have a holiday are skipped. One-off holidays (elections) are added by
-  hand.
+- Owners/admins: the **SA public holidays** switch on the Calendar page
+  (`organizations.sa_public_holidays`, changed 2026-12-01 from a per-year
+  *Add* dialog because people forget each year). On, `set_org_sa_holidays`
+  fills in New Year's Day, Human Rights Day, Good Friday, Family Day, Freedom
+  Day, Workers' Day, Youth Day, National Women's Day, Heritage Day, Day of
+  Reconciliation, Christmas Day, Day of Goodwill, plus the next free day after
+  any that fall on a Sunday, from 5 years back to 30 ahead (SQL
+  `sa_public_holidays(year)`). One-day holidays already on those dates are
+  adopted, not duplicated. The rows are ordinary calendar rows marked
+  `auto_holiday`, so admins can still rename or delete one; switching off
+  deletes the `auto_holiday` rows. Switching on again extends the window.
+  One-off holidays (elections) are added by hand.
 - Each project has **Follow org public holidays** (default on). Off = the
   project ignores org `holiday` rows (e.g. a team working in Oman). Org
   closures always apply — the company is shut.
@@ -61,8 +67,11 @@ table is emptied, kept until the new frontend is live, then dropped by
 - Type: annual, sick, family responsibility, unpaid, other.
 - Start and end date; half day on the first and/or last day; note.
 - Day count = org working days (Mon–Fri, `organizations.working_days`) in the
-  range, minus org holidays and org closures, minus ½ for each half day. A
-  person cannot have two overlapping pending/approved requests.
+  range, minus org holidays and org closures, minus ½ for each half day. The
+  count is stored on the request, and **recounted** (trigger on
+  `calendar_events`, and when working days change) for pending/approved leave
+  whenever an org holiday or closure over its dates is added, moved or
+  removed; leave left with 0 days is cancelled. A person cannot have two overlapping pending/approved requests.
 - Backdated requests are allowed.
 
 ### Statuses
@@ -141,7 +150,7 @@ each other's profiles.
 - **Calendar** (new sidebar item, after Projects): month view with layer toggles
   (holidays, closures, events, leave, my projects' events); Team view (people ×
   days); list of upcoming items. Buttons: *Request leave* (members);
-  *Add holiday / closure / event* and *Add SA public holidays* (owners/admins);
+  *Add holiday / closure / event* and the *SA public holidays* switch (owners/admins);
   *Approvals* panel with a count badge (approver, owners/admins).
 - **Project → Calendar tab**: same 3-month grid. Org holidays/closures shown
   read-only (link to Calendar); project closures and events editable by

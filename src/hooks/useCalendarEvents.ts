@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { leaveKey } from '@/hooks/useLeave';
 import type { CalendarEvent, CalendarEventKind } from '@/types/db';
 
 // calendar_events: org holidays/closures/events (project_id null) and project
@@ -102,5 +103,40 @@ export function useDeleteCalendarEvent() {
       if (error) throw error;
     },
     onSuccess: () => invalidateCalendars(qc),
+  });
+}
+
+/**
+ * The org's "SA public holidays" switch (owners/admins read it; the org row is
+ * admin-only). On, the server keeps the holidays filled in for years ahead.
+ */
+export function useOrgSaHolidays(orgId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: [...calendarEventsKey, 'sa_switch', orgId],
+    enabled: !!orgId && enabled,
+    queryFn: async (): Promise<boolean> => {
+      const { data, error } = await supabase
+        .from('organizations')
+        .select('sa_public_holidays')
+        .eq('id', orgId!)
+        .maybeSingle();
+      if (error) throw error;
+      return !!(data as { sa_public_holidays?: boolean } | null)?.sa_public_holidays;
+    },
+  });
+}
+
+/** Holidays change leave counts too (the server recounts), so refresh leave. */
+export function useSetOrgSaHolidays() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orgId: string; on: boolean }) => {
+      const { error } = await supabase.rpc('set_org_sa_holidays', { p_org: input.orgId, p_on: input.on });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      invalidateCalendars(qc);
+      qc.invalidateQueries({ queryKey: leaveKey });
+    },
   });
 }

@@ -196,6 +196,8 @@ export interface CalendarEvent {
   notes: string | null;
   start_date: string;
   end_date: string;
+  /** Made (or adopted) by the org's SA public holidays switch; removed when it goes off. */
+  auto_holiday?: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;

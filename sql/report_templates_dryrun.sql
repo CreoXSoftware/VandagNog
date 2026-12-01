@@ -1,3 +1,4 @@
+-- ALREADY APPLIED (checked 2026-11-29): report_templates is live, so this no longer runs.
 -- =====================================================================
 -- DRY RUN for report_templates.sql — changes NOTHING.
 -- Runs the migration, then exercises saving, sharing, overwriting and
