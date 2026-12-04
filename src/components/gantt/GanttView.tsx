@@ -38,6 +38,9 @@ import { useI18n, useT } from '@/lib/i18n';
 import { useAuth } from '@/hooks/useAuth';
 import { levelLabel, outlineNumbers, siblingCompare, statusOf, statusStyle } from '@/lib/levels';
 import { GanttFilters } from './GanttFilters';
+import { LevelSlider } from './LevelSlider';
+import { TaskTimerButton } from '@/components/tracker/TaskTimerButton';
+import { useActiveTimer } from '@/hooks/useTimeEntries';
 import {
   EMPTY_FILTER,
   ancestorIds,
@@ -115,17 +118,60 @@ export function GanttView({ projectId, workItems, dependencies, workingDays, non
   const calendar = useMemo(() => buildCalendar(workingDays, nonWorkingDays), [workingDays, nonWorkingDays]);
   const range = useMemo(() => computeRange(workItems), [workItems]);
 
-  const [expanded, setExpanded] = useState<Set<string>>(() => {
-    return new Set(workItems.map((w) => w.id));
+  // Expand level: rows are open down to this depth (0 = top level only). The
+  // slider sets it; toggling single rows afterwards still works. Remembered per
+  // project; ALL_LEVELS (the default) opens everything.
+  const openLevelKey = `gantt.openLevel.${projectId}`;
+  const [openLevel, setOpenLevelState] = useState<number>(() => {
+    const raw = window.localStorage.getItem(openLevelKey);
+    const n = raw === null ? NaN : Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : ALL_LEVELS;
   });
-  // Items load async; expand any that arrive after mount until user toggles manually.
+  const [expanded, setExpanded] = useState<Set<string>>(() => expandedToLevel(workItems, openLevel));
+  // Items load async; apply the level to the first batch that arrives.
   const expandedInitRef = useRef(false);
   useEffect(() => {
     if (expandedInitRef.current) return;
     if (workItems.length === 0) return;
     expandedInitRef.current = true;
-    setExpanded(new Set(workItems.map((w) => w.id)));
-  }, [workItems]);
+    setExpanded(expandedToLevel(workItems, openLevel));
+  }, [workItems]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Deepest level present (0-based) — the slider's range.
+  const maxLevel = useMemo(
+    () => workItems.reduce((m, w) => (w.deleted_at ? m : Math.max(m, w.level)), 0),
+    [workItems],
+  );
+  // Live items per level (0-based), for the level stops' tooltips.
+  const levelCounts = useMemo(() => {
+    const out = Array.from({ length: maxLevel + 1 }, () => 0);
+    for (const w of workItems) if (!w.deleted_at && w.level <= maxLevel) out[w.level]++;
+    return out;
+  }, [workItems, maxLevel]);
+  // The level the current open/closed rows correspond to, or null once rows
+  // were toggled by hand into a shape no single level gives.
+  const shownLevel = useMemo(() => {
+    const parents = new Set<string>();
+    for (const w of workItems) if (w.parent_id && !w.deleted_at) parents.add(w.parent_id);
+    const levelOf = new Map(workItems.map((w) => [w.id, w.level]));
+    const open: number[] = [];
+    for (const id of parents) if (expanded.has(id)) open.push(levelOf.get(id) ?? 0);
+    const openCount = open.length;
+    for (let d = 0; d <= maxLevel; d++) {
+      // Level d shows rows down to depth d: every parent above d open, none at or below.
+      let want = 0;
+      for (const id of parents) if ((levelOf.get(id) ?? 0) < d) want++;
+      if (want === openCount && open.every((l) => l < d)) return d;
+    }
+    return null;
+  }, [workItems, expanded, maxLevel]);
+  function setOpenLevel(level: number) {
+    setOpenLevelState(level);
+    setExpanded(expandedToLevel(workItems, level));
+    try { window.localStorage.setItem(openLevelKey, String(level)); } catch { /* ignore */ }
+  }
+
+  const { data: activeTimer } = useActiveTimer();
+  const runningItemId = activeTimer?.project_id === projectId ? activeTimer.work_item_id : null;
 
   const { user } = useAuth();
   const filterStorageKey = `gantt.filter.${projectId}`;
@@ -609,10 +655,10 @@ export function GanttView({ projectId, workItems, dependencies, workingDays, non
   }
 
   function expandAll() {
-    setExpanded(new Set(workItems.map((w) => w.id)));
+    setOpenLevel(ALL_LEVELS);
   }
   function collapseAll() {
-    setExpanded(new Set());
+    setOpenLevel(0);
   }
 
   async function addRoot() {
@@ -990,51 +1036,69 @@ export function GanttView({ projectId, workItems, dependencies, workingDays, non
         {/* Tree column (left, fixed width, resizable) */}
         <div className="border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shrink-0 flex flex-col" style={{ width: treeWidth }}>
           <div
-            className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 flex items-center gap-1 px-3 shrink-0"
+            className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 flex flex-col justify-center px-3 shrink-0"
             style={{ height: HEADER_HEIGHT }}
           >
-            <span>{t('gantt.workItem')}</span>
-            <button
-              onClick={expandAll}
-              className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
-              title={t('gantt.expandAll')}
-              aria-label={t('gantt.expandAll')}
-            >
-              <ChevronsUpDown size={14} />
-            </button>
-            <button
-              onClick={collapseAll}
-              className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
-              title={t('gantt.collapseAll')}
-              aria-label={t('gantt.collapseAll')}
-            >
-              <ChevronsDownUp size={14} />
-            </button>
-            <div className="flex-1" />
-            {canEdit && (
-              <>
-                <button
-                  onClick={() => setQuickOpen((v) => !v)}
-                  className={cn(
-                    'p-1 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800',
-                    quickOpen && 'bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200',
-                  )}
-                  title={t('workItem.quickAdd')}
-                  aria-label={t('workItem.quickAdd')}
-                >
-                  <ListPlus size={14} />
-                </button>
-                <button
-                  onClick={addRoot}
-                  disabled={create.isPending}
-                  className="p-1 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-40"
-                  title={t('workItem.addRoot')}
-                  aria-label={t('workItem.addRoot')}
-                >
-                  <Plus size={14} />
-                </button>
-              </>
-            )}
+            {/* Row 1: title and add actions. */}
+            <div className="flex items-center gap-1 h-6">
+              <span>{t('gantt.workItem')}</span>
+              <div className="flex-1" />
+              {canEdit && (
+                <>
+                  <button
+                    onClick={() => setQuickOpen((v) => !v)}
+                    className={cn(
+                      'p-1 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800',
+                      quickOpen && 'bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200',
+                    )}
+                    title={t('workItem.quickAdd')}
+                    aria-label={t('workItem.quickAdd')}
+                  >
+                    <ListPlus size={14} />
+                  </button>
+                  <button
+                    onClick={addRoot}
+                    disabled={create.isPending}
+                    className="p-1 rounded text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-40"
+                    title={t('workItem.addRoot')}
+                    aria-label={t('workItem.addRoot')}
+                  >
+                    <Plus size={14} />
+                  </button>
+                </>
+              )}
+            </div>
+            {/* Row 2: collapse · level stops · expand. */}
+            <div className="flex items-center gap-1 h-7 -ml-1">
+              <button
+                onClick={collapseAll}
+                className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
+                title={t('gantt.collapseAll')}
+                aria-label={t('gantt.collapseAll')}
+              >
+                <ChevronsDownUp size={14} />
+              </button>
+              {maxLevel > 0 && (
+                <LevelSlider
+                  max={maxLevel}
+                  value={shownLevel}
+                  fallback={openLevel}
+                  counts={levelCounts}
+                  onChange={setOpenLevel}
+                  label={t('gantt.openLevel')}
+                  stopTitle={(label, count) => t('gantt.openLevelStop', { level: label, count })}
+                  customTitle={t('gantt.openLevelCustom')}
+                />
+              )}
+              <button
+                onClick={expandAll}
+                className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
+                title={t('gantt.expandAll')}
+                aria-label={t('gantt.expandAll')}
+              >
+                <ChevronsUpDown size={14} />
+              </button>
+            </div>
           </div>
           {canEdit && quickOpen && (
             <div className="p-2 border-b border-neutral-200 dark:border-neutral-800 shrink-0">
@@ -1125,26 +1189,34 @@ export function GanttView({ projectId, workItems, dependencies, workingDays, non
                       </span>
                     );
                   })()}
+                  {runningItemId === r.item.id && (
+                    <TaskTimerButton workItemId={r.item.id} projectId={projectId} className="shrink-0" />
+                  )}
                   <span className="text-[10px] text-neutral-400 dark:text-neutral-500 w-7 text-right tabular-nums group-hover:hidden">{formatWorkDuration(wd)}</span>
                   <span className="text-[10px] text-neutral-400 dark:text-neutral-500 w-7 text-right tabular-nums group-hover:hidden">{r.item.progress}%</span>
-                  {canEdit && (
-                    <div className="hidden group-hover:flex items-center gap-0.5">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); addChild(r.item); }}
-                        className="p-1 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded text-neutral-500 dark:text-neutral-400"
-                        title={t('workItem.addChild')}
-                      >
-                        <Plus size={12} />
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); remove(r.item); }}
-                        className="p-1 hover:bg-red-100 dark:hover:bg-red-950 rounded text-neutral-500 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400"
-                        title={t('common.delete')}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  )}
+                  <div className="hidden group-hover:flex items-center gap-0.5">
+                    {runningItemId !== r.item.id && (
+                      <TaskTimerButton workItemId={r.item.id} projectId={projectId} />
+                    )}
+                    {canEdit && (
+                      <>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); addChild(r.item); }}
+                          className="p-1 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded text-neutral-500 dark:text-neutral-400"
+                          title={t('workItem.addChild')}
+                        >
+                          <Plus size={12} />
+                        </button>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); remove(r.item); }}
+                          className="p-1 hover:bg-red-100 dark:hover:bg-red-950 rounded text-neutral-500 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400"
+                          title={t('common.delete')}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -1647,6 +1719,12 @@ function BarLegend() {
 
 function monthLabel(d: Date, locale: string): string {
   return d.toLocaleDateString(locale, { month: 'short', year: 'numeric' });
+}
+
+// Open every item above `level` (0-based depth), so rows down to that depth show.
+const ALL_LEVELS = 99;
+function expandedToLevel(items: WorkItem[], level: number): Set<string> {
+  return new Set(items.filter((w) => w.level < level).map((w) => w.id));
 }
 
 function flatten(

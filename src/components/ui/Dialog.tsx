@@ -14,8 +14,11 @@ interface DialogContentProps extends Omit<React.ComponentPropsWithoutRef<typeof 
 export function DialogContent({ className, children, title, ...props }: DialogContentProps) {
   return (
     <RD.Portal>
-      <RD.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out" />
+      {/* data-keep-drawer: working in a dialog (or dismissing it) must not
+          also close a task drawer behind it. */}
+      <RD.Overlay data-keep-drawer className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out" />
       <RD.Content
+        data-keep-drawer
         className={cn(
           'fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2',
           'w-[440px] max-w-[95vw] max-h-[90vh] overflow-auto rounded-lg shadow-xl p-5',

@@ -7,7 +7,7 @@ import { DisabledHint } from '@/components/ui/DisabledHint';
 import { WorkingDayPicker } from '@/components/ui/WorkingDayPicker';
 import { cn, formatDate } from '@/lib/utils';
 import type { Dependency, BlockingRange, ProjectMember, WorkItem } from '@/types/db';
-import { CalendarCheck, TriangleAlert } from 'lucide-react';
+import { CalendarCheck, FolderInput, TriangleAlert } from 'lucide-react';
 import { useUpdateWorkItem, useRescheduleFrom, useSetPlannedRange } from '@/hooks/useWorkItems';
 import { buildCalendar, parseDate, toDateString, type WorkCalendar } from '@/components/gantt/ganttUtils';
 import { computeSuccessorBinding } from '@/lib/cascade';
@@ -15,6 +15,8 @@ import { hasPlannedRange, plannedOverflow } from '@/lib/plannedRange';
 import { DependencyEditor } from './DependencyEditor';
 import { CommentThread } from './CommentThread';
 import { AttachmentsSection } from './AttachmentsSection';
+import { MoveWorkItemDialog } from './MoveWorkItemDialog';
+import { TaskTimerButton } from '@/components/tracker/TaskTimerButton';
 import { toast } from 'sonner';
 import { Avatar } from '@/components/ui/Avatar';
 import { displayName } from '@/lib/userDisplay';
@@ -54,6 +56,7 @@ export function WorkItemDrawer({ workItem, allItems, dependencies, workingDays, 
   const reschedule = useRescheduleFrom();
   const setRange = useSetPlannedRange();
   const [tab, setTab] = useState<'details' | 'comments'>(initialTab ?? 'comments');
+  const [moveOpen, setMoveOpen] = useState(false);
   const t = useT();
 
   const calendar = useMemo(() => buildCalendar(workingDays, nonWorkingDays), [workingDays, nonWorkingDays]);
@@ -235,7 +238,21 @@ export function WorkItemDrawer({ workItem, allItems, dependencies, workingDays, 
               {committed ? t('workItem.committedParent') : t('workItem.fitParent')}
             </span>
           )}
+          <div className="flex-1" />
+          <TaskTimerButton workItemId={workItem.id} projectId={workItem.project_id} variant="button" />
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setMoveOpen(true)}
+              title={t('workItem.move.buttonHint')}
+              className="flex items-center gap-1 px-1.5 h-6 rounded text-[11px] whitespace-nowrap bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+            >
+              <FolderInput size={11} />
+              {t('workItem.move.button')}
+            </button>
+          )}
         </div>
+        {moveOpen && <MoveWorkItemDialog workItem={workItem} open={moveOpen} onOpenChange={setMoveOpen} />}
 
         <DisabledHint disabled={!canEdit} reason={permReason}>
           <NameField

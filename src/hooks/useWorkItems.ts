@@ -316,6 +316,50 @@ export function useDeleteWorkItem() {
   });
 }
 
+export interface MoveWorkItemResult {
+  moved: number;
+  deps_removed: number;
+  unassigned: number;
+  time_entries: number;
+}
+
+// Move an item and its subtree to another project and/or under another parent
+// (move_work_item RPC). Dependencies, comments, attachments and time follow it
+// server-side, so every cache that holds either project is refetched.
+export function useMoveWorkItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      from_project_id: string;
+      to_project_id: string;
+      parent_id: string | null;
+    }): Promise<MoveWorkItemResult> => {
+      const { data, error } = await supabase.rpc('move_work_item', {
+        p_id: input.id,
+        p_target_project: input.to_project_id,
+        p_parent: input.parent_id,
+      });
+      if (error) throw error;
+      return data as MoveWorkItemResult;
+    },
+    onMutate: () => markLocalWorkItemMutation(),
+    onSettled: (_d, _e, input) => {
+      for (const p of new Set([input.from_project_id, input.to_project_id])) {
+        qc.invalidateQueries({ queryKey: workItemsKey(p) });
+        qc.invalidateQueries({ queryKey: dependenciesKey(p) });
+      }
+      qc.invalidateQueries({ queryKey: tasksDataKey });
+      qc.invalidateQueries({ queryKey: deletedWorkItemsKey });
+      qc.invalidateQueries({ queryKey: ['workload'] });
+      qc.invalidateQueries({ queryKey: ['tracker'] });
+      qc.invalidateQueries({ queryKey: ['time_entries'] });
+      qc.invalidateQueries({ queryKey: ['comments'] });
+      qc.invalidateQueries({ queryKey: ['attachments'] });
+    },
+  });
+}
+
 export function useRestoreWorkItem() {
   const qc = useQueryClient();
   return useMutation({
